@@ -1,75 +1,101 @@
-# VPN Gate Client for Android
+<p align="center">
+  <img src="app/src/main/res/drawable/ic_logo.png" alt="VPN Gate Client Logo" width="140" height="140">
+</p>
 
-A modern, high-performance, open-source Android VPN client for the [VPN Gate](https://www.vpngate.net) Academic Experiment Project (University of Tsukuba, Japan).
+<h1 align="center">🛡️ VPN Gate Client for Android</h1>
 
-Designed with Material Design 3 (Material You) for mobile devices, offering complete protocol support, resilient multi-tier server fetching, parallel latency testing, and network watchdog automation.
+<p align="center">
+  <strong>A modern, open-source Android VPN client for the <a href="https://www.vpngate.net">VPN Gate</a> Academic Experiment Project (University of Tsukuba, Japan).</strong>
+</p>
+
+<p align="center">
+  <img src="demo/demo.gif" alt="VPN Gate Android Demo" width="300">
+</p>
+
+Built with **Material Design 3 (Material You)**, offering native multi-protocol support, resilient multi-tier server fetching, parallel latency testing, and automated watchdog reconnection — targeting **Android 7.0+ (API 24)**.
 
 ---
 
-## Features
+## 📥 Downloads
 
-### 1. Full Protocol Support
-- **SSL-VPN (SoftEther)**: Native HTTPS VPN tunneling to `VPNGATE` Virtual Hub over TCP 443 / custom ports.
-- **MS-SSTP**: Microsoft Secure Socket Tunneling Protocol running PPP over HTTPS/TLS.
-- **L2TP / IPsec**: Pure user-space L2TP/PPP over UDP 1701.
-- **OpenVPN**: Full OpenVPN over UDP and TCP utilizing embedded `.ovpn` profiles.
+Grab the latest APK from the **[Releases](https://github.com/Badgertronics/vpngate-android/releases/latest)** page:
 
-### 2. Multi-Tier Server Fetching
-- **Priority 1**: Direct `servers.csv` from GitHub raw and multi-CDN mirrors (Fastly, Cloudflare, jsDelivr, gh-proxy).
-- **Priority 2**: Live VPN Gate mirror sites scraped from `mirrors.json`.
-- **Priority 3**: Instant offline startup using pre-packaged fallback seed cache.
+| Architecture | APK File | Notes |
+| :--- | :--- | :--- |
+| **ARM64 (Recommended)** | `app-arm64-v8a-release.apk` | Most modern Android phones & tablets |
+| **ARMv7** | `app-armeabi-v7a-release.apk` | Older 32-bit Android devices |
+| **x86_64 / x86** | `app-x86_64-release.apk` / `app-x86-release.apk` | Emulators & ChromeOS |
+| **Universal** | `app-universal-release.apk` | All ABIs bundled in one APK |
 
-### 3. Parallel Real Latency Measurement
+---
+
+## ✨ Features
+
+### 🔐 1. Multi-Protocol Support
+- **MS-SSTP**: Native Kotlin SSTP + PPP/MS-CHAPv2 over HTTPS/TLS (port 443) — resilient against restrictive firewalls & DPI.
+- **OpenVPN**: Native `ics-openvpn` engine (`:vpnLib`) supporting embedded `.ovpn` profiles over TCP/UDP.
+- **SSL-VPN (SoftEther)**: Native C++ SoftEther engine with OpenSSL (`:SoftEtherClient`) connecting to the `VPNGATE` Virtual Hub.
+- **L2TP / IPsec**: Guided setup for Android 11 and below using system VPN settings; clear notice on Android 12+ (where Google removed built-in L2TP/IPsec support).
+
+### 🌐 2. Multi-Tier Server Fetching
+- **Priority 1**: Direct `servers.csv` from GitHub raw and multi-CDN mirrors (Fastly, jsDelivr, gh-proxy).
+- **Priority 2**: Live VPN Gate mirror sites loaded from `mirrors.json`.
+- **Priority 3**: Instant offline startup using the bundled seed cache.
+
+### ⚡ 3. Parallel Real Latency Measurement
 - **Ping All**: Concurrently measures real device-to-relay TCP round-trip latency.
-- **Real-Time Progress**: Live progress indicator with instant Stop/Cancel capability.
-- **Preserved Latencies**: Ping values are cached and maintained across connects, disconnects, and filter changes.
+- **Real-Time Progress**: Live progress indicator with instant Stop/Cancel control.
+- **Preserved Latencies**: Ping results are cached across connects, disconnects, and filter changes.
 
-### 4. Advanced Sorting & Filtering
-- Filter by Country with normalized names (e.g. Thailand, India, Iran) and native emoji flag badges.
-- Filter by Protocol (SSL-VPN, L2TP, MS-SSTP, OpenVPN).
+### 🔎 4. Advanced Sorting & Filtering
+- Filter by country with normalized names and native flag emojis.
+- Filter by protocol (`SSTP`, `OpenVPN`, `SSL-VPN`, `L2TP`).
 - Search by country, hostname, IP address, or operator.
-- Multi-criteria sorting:
-  - **Recommended** (Weighted algorithm combining real ping, bandwidth, and session counts)
-  - **Real Ping** (Lowest latency first)
-  - **Speed** (Highest bandwidth first)
-  - **VPN Gate Ping**
-  - **Sessions**
-  - **Uptime**
-  - **Total Traffic**
-  - **Country**
-  - **Hostname**
+- Sort by: **Recommended**, **Real Ping**, **Speed**, **VPN Gate Ping**, **Sessions**, **Uptime**, **Total Traffic**, **Country**, or **Hostname**.
 
-### 5. Watchdog & Auto-Reconnect
-- **Connectivity Watchdog**: Probes target endpoints (YouTube, Google, Cloudflare, 1.1.1.1, 8.8.8.8) to verify active internet throughput.
-- **Configurable Targets**: Enable or disable any endpoint individually, or add custom endpoints.
-- **Configurable Failure Threshold**: Triggers disconnect/reconnect after $N$ consecutive failed checks.
-- **Configurable Check Interval**: Adjust probe frequency in seconds.
-- **Auto-Reconnect**: Automatically reconnects with backoff delay if tunnel drops unexpectedly.
+### 🔄 5. Watchdog & Auto-Reconnect
+- **Connectivity Watchdog**: Probes configurable endpoints (`youtube.com`, `google.com`, `cloudflare.com`, `1.1.1.1`, `8.8.8.8`, or custom hosts).
+- **Configurable Threshold & Interval**: Customize probe frequency and failure count before reconnecting.
+- **Auto-Reconnect**: Automatically restores dropped tunnels with backoff delay.
 
-### 6. Modern Mobile UI / UX (Material Design 3)
-- **Servers Tab**: Search, filter, ping, sort, and inspect servers with expandable detail sheets.
-- **Connect Hero Tab**: Animated pulse ring, one-tap power toggle, server card, protocol chips, and live transfer counters (Rx/Tx bytes, speed, duration).
-- **Logs Tab**: Real-time diagnostic terminal with timestamps and copy/clear actions.
-- **Settings Tab**: Appearance (System, Dark, Light), Timeouts, Watchdog, Updates, and Crypto Donations.
+### 🎨 6. Modern Mobile UI (Material Design 3)
+- **Servers**: Search, filter, ping, sort, and inspect relay details.
+- **Connect**: Animated status ring with mascot icons, one-tap toggle, server card, protocol chips, and live Rx/Tx transfer stats.
+- **Logs**: Real-time diagnostic log viewer with copy & clear actions.
+- **Settings**: Theme (System, Dark, Light), timeouts, watchdog, GitHub release update check/download, and support links.
 
 ---
 
-## Requirements & Building
+## 🛠️ Requirements & Building
 
-- **Android SDK**: compileSdk 34, minSdk 26 (Android 8.0 Oreo+), targetSdk 34
-- **Java**: JDK 17 or JDK 21
+- **Android SDK**: `compileSdk 34`, `minSdk 24` (Android 7.0+), `targetSdk 34`
+- **NDK / CMake**: NDK `26.3.11579264`, CMake `3.22.1` (for `:SoftEtherClient`)
+- **Java**: JDK 17
 - **Gradle**: 8.10+
 
-### Build Debug APK
 ```bash
-./gradlew assembleDebug
+# Build debug APK
+./gradlew :app:assembleDebug
+
+# Build release APKs (per-ABI + universal)
+./gradlew :app:assembleRelease
 ```
-The resulting APK will be located at:
-`app/build/outputs/apk/debug/app-debug.apk`
 
 ---
 
-## License & Credits
+## ☕ Support the Project
 
-- Developed by **Mr. Honey Badger (Badgertronics)**
-- Powered by the VPN Gate Academic Experiment Project by University of Tsukuba.
+If this app helps you stay connected and browse freely, consider buying me a coffee — any support is genuinely appreciated:
+
+- **Bitcoin (BTC)**: `bc1q3l2gxktlc3r9f6z325d920kqhv8kwctqdyvxmh`
+- **Ethereum (ETH / ERC-20)**: `0x9C2Cde3575769e104E93bC934abbfE2D883e8dCa`
+- **BNB Smart Chain (BEP20)**: `0x9C2Cde3575769e104E93bC934abbfE2D883e8dCa`
+
+---
+
+## 📜 Credits & License
+
+- Created and maintained by **Mr. Honey Badger ([Badgertronics](https://github.com/Badgertronics))**.
+- Relay infrastructure provided by the **[VPN Gate Project](https://www.vpngate.net)** (University of Tsukuba, Japan).
+- Integrates open-source native libraries from [`ics-openvpn`](https://github.com/schwabe/ics-openvpn) and [`SoftEther-Android-Module`](https://github.com/hoang-rio/SoftEther-Android-Module).
+- Distributed under the MIT License.
