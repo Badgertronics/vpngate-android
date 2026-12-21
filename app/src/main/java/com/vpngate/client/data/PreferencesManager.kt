@@ -15,7 +15,7 @@ class PreferencesManager(context: Context) {
     val theme: StateFlow<String> = _theme.asStateFlow()
 
     private val _defaultProtocol = MutableStateFlow(
-        Protocol.fromCode(prefs.getString("default_protocol", "sslvp") ?: "sslvp") ?: Protocol.SSLVP
+        Protocol.fromCode(prefs.getString("default_protocol", "sstp") ?: "sstp") ?: Protocol.SSTP
     )
     val defaultProtocol: StateFlow<Protocol> = _defaultProtocol.asStateFlow()
 
@@ -152,7 +152,7 @@ class PreferencesManager(context: Context) {
     fun resetToDefaults() {
         prefs.edit().clear().apply()
         _theme.value = "system"
-        _defaultProtocol.value = Protocol.SSLVP
+        _defaultProtocol.value = Protocol.SSTP
         _connectTimeout.value = Config.DEFAULT_CONNECT_TIMEOUT_SEC
         _connectRetries.value = Config.DEFAULT_CONNECT_RETRIES
         _autoReconnect.value = Config.DEFAULT_AUTO_RECONNECT

@@ -7,7 +7,6 @@ import android.os.Build
 import android.os.ParcelFileDescriptor
 import androidx.core.app.ServiceCompat
 import com.vpngate.client.VpnGateApplication
-import com.vpngate.client.data.Config
 import com.vpngate.client.data.ConnectionState
 import com.vpngate.client.data.PreferencesManager
 import com.vpngate.client.data.Protocol
@@ -18,6 +17,7 @@ import com.vpngate.client.protocol.OpenVpnEngine
 import com.vpngate.client.protocol.ProtocolEngine
 import com.vpngate.client.protocol.SoftEtherEngine
 import com.vpngate.client.protocol.SstpEngine
+import com.vpngate.client.protocol.TunnelConfig
 import com.vpngate.client.util.EventBus
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -27,12 +27,15 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import java.io.FileDescriptor
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 
 class VpnGateVpnService : VpnService() {
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var connectionJob: Job? = null
+    private var reconnectJob: Job? = null
     private var statsJob: Job? = null
     private var tunInterface: ParcelFileDescriptor? = null
     private var currentEngine: ProtocolEngine? = null
@@ -40,9 +43,11 @@ class VpnGateVpnService : VpnService() {
 
     private lateinit var prefs: PreferencesManager
     private var activeServer: VpnServer? = null
-    private var selectedProtocol: Protocol = Protocol.SSLVP
+    private var selectedProtocol: Protocol = Protocol.SSTP
     private var autoReconnectAttempts = 0
     private val manualDisconnectRequested = AtomicBoolean(false)
+    private val tunnelEstablished = AtomicBoolean(false)
+    private val attemptCounter = AtomicInteger(0)
 
     companion object {
         const val ACTION_CONNECT = "com.vpngate.client.ACTION_CONNECT"
@@ -74,6 +79,8 @@ class VpnGateVpnService : VpnService() {
         if (action == ACTION_CONNECT) {
             manualDisconnectRequested.set(false)
             autoReconnectAttempts = 0
+            reconnectJob?.cancel()
+            reconnectJob = null
             val protoCode = intent.getStringExtra(EXTRA_PROTOCOL)
             val protocol = protoCode?.let { Protocol.fromCode(it) } ?: prefs.defaultProtocol.value
             selectedProtocol = protocol
@@ -84,6 +91,7 @@ class VpnGateVpnService : VpnService() {
                 startVpnTunnel(server, protocol)
             } else {
                 EventBus.log("Service", "Connect requested but no active server set.", isError = true)
+                EventBus.setConnectionState(ConnectionState.ERROR)
                 stopSelf()
             }
         }
@@ -91,34 +99,48 @@ class VpnGateVpnService : VpnService() {
         return START_NOT_STICKY
     }
 
+    private fun establishTun(server: VpnServer, config: TunnelConfig): FileDescriptor? {
+        try {
+            tunInterface?.close()
+        } catch (_: Exception) {}
+        tunInterface = null
+
+        val builder = Builder()
+            .setSession("${server.country.ifEmpty { "VPN Gate" }} - ${server.hostname.ifEmpty { server.ip }}")
+            .addAddress(config.localIpv4, config.prefixLength)
+            .setMtu(config.mtu)
+
+        for ((routeAddr, prefix) in config.routes) {
+            builder.addRoute(routeAddr, prefix)
+        }
+        for (dns in config.dnsServers) {
+            try {
+                builder.addDnsServer(dns)
+            } catch (_: Exception) {}
+        }
+
+        val pfd = builder.establish() ?: return null
+        tunInterface = pfd
+        return pfd.fileDescriptor
+    }
+
     private fun startVpnTunnel(server: VpnServer, protocol: Protocol) {
+        val attemptId = attemptCounter.incrementAndGet()
+        reconnectJob?.cancel()
+        reconnectJob = null
         connectionJob?.cancel()
         currentEngine?.disconnect()
+        tunnelEstablished.set(false)
 
         connectionJob = serviceScope.launch {
             EventBus.setConnectionState(ConnectionState.CONNECTING)
             updateNotification(ConnectionState.CONNECTING, TrafficStats())
-            EventBus.log("Service", "Starting VPN tunnel to ${server.country} (${server.hostname}) via ${protocol.label}...")
+            EventBus.log(
+                "Service",
+                "Connecting to ${server.country} (${server.hostname.ifEmpty { server.ip }}) via ${protocol.label}..."
+            )
 
             try {
-                // 1. Establish TUN interface
-                val builder = Builder()
-                    .setSession("${server.country} - ${server.hostname}")
-                    .addAddress("10.211.1.2", 24)
-                    .addRoute("0.0.0.0", 0)
-                    .addDnsServer("8.8.8.8")
-                    .addDnsServer("1.1.1.1")
-                    .setMtu(1500)
-
-                val pfd = builder.establish()
-                if (pfd == null) {
-                    EventBus.log("Service", "Failed to establish Android VPN TUN interface (permission missing?).", isError = true)
-                    EventBus.setConnectionState(ConnectionState.ERROR)
-                    return@launch
-                }
-                tunInterface = pfd
-
-                // 2. Instantiate Protocol Engine
                 val engine: ProtocolEngine = when (protocol) {
                     Protocol.SSLVP -> SoftEtherEngine()
                     Protocol.SSTP -> SstpEngine()
@@ -127,50 +149,72 @@ class VpnGateVpnService : VpnService() {
                 }
                 currentEngine = engine
 
-                EventBus.setConnectionState(ConnectionState.CONNECTED)
-                EventBus.log("Service", "✓ VPN TUN interface established. Routing traffic through ${protocol.shortLabel}.")
-                startStatsUpdater()
-                watchdog?.start(serviceScope)
+                engine.connect(
+                    server = server,
+                    vpnService = this@VpnGateVpnService,
+                    onTunnelReady = { tunnelConfig ->
+                        if (attemptId != attemptCounter.get() || manualDisconnectRequested.get()) {
+                            return@connect null
+                        }
+                        val fd = establishTun(server, tunnelConfig)
+                        if (fd != null) {
+                            tunnelEstablished.set(true)
+                            EventBus.setConnectionState(ConnectionState.CONNECTED)
+                            updateNotification(ConnectionState.CONNECTED, TrafficStats())
+                            EventBus.log(
+                                "Service",
+                                "✓ Connected via ${protocol.shortLabel} (IP=${tunnelConfig.localIpv4}, DNS=${tunnelConfig.dnsServers.joinToString(",")}, MTU=${tunnelConfig.mtu})"
+                            )
+                            startStatsUpdater(attemptId)
+                            watchdog?.start(serviceScope)
+                        }
+                        fd
+                    },
+                    emitLog = { msg, isErr ->
+                        if (attemptId == attemptCounter.get()) {
+                            EventBus.log(protocol.shortLabel, msg, isErr)
+                        }
+                    }
+                )
 
-                // 3. Connect Protocol Tunnel
-                engine.connect(server, this@VpnGateVpnService, pfd.fileDescriptor) { msg, isErr ->
-                    EventBus.log(protocol.shortLabel, msg, isErr)
+                if (attemptId == attemptCounter.get()) {
+                    handleTunnelEnded(wasEstablished = tunnelEstablished.get())
                 }
-
-                // If engine.connect returns normally, tunnel ended
-                handleTunnelEnded()
-
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
-                if (!manualDisconnectRequested.get()) {
+                if (attemptId == attemptCounter.get() && !manualDisconnectRequested.get()) {
                     EventBus.log("Service", "Tunnel error: ${e.message}", isError = true)
-                    handleTunnelEnded()
+                    handleTunnelEnded(wasEstablished = tunnelEstablished.get())
                 }
             }
         }
     }
 
     private fun handleConnectivityLost() {
-        EventBus.log("Service", "Watchdog triggered connectivity loss. Re-evaluating tunnel...", isError = true)
+        EventBus.log("Service", "Watchdog triggered connectivity loss. Reconnecting tunnel...", isError = true)
         currentEngine?.disconnect()
     }
 
-    private fun handleTunnelEnded() {
+    private fun handleTunnelEnded(wasEstablished: Boolean) {
         if (manualDisconnectRequested.get()) {
             disconnect(userInitiated = true)
             return
         }
 
-        // Check auto-reconnect
-        if (prefs.autoReconnect.value && autoReconnectAttempts < prefs.autoReconnectRetries.value) {
+        // Only auto-reconnect after an established tunnel dropped (avoid infinite loop on unsupported/failed dials).
+        if (wasEstablished && prefs.autoReconnect.value && autoReconnectAttempts < prefs.autoReconnectRetries.value) {
             autoReconnectAttempts++
             val delaySec = prefs.autoReconnectDelay.value.coerceAtLeast(2)
             EventBus.setConnectionState(ConnectionState.RECONNECTING)
+            updateNotification(ConnectionState.RECONNECTING, TrafficStats())
             EventBus.log(
                 "Service",
                 "Tunnel dropped. Auto-reconnecting in $delaySec seconds (attempt $autoReconnectAttempts/${prefs.autoReconnectRetries.value})...",
                 isError = true
             )
-            serviceScope.launch {
+            reconnectJob?.cancel()
+            reconnectJob = serviceScope.launch {
                 delay(delaySec * 1000L)
                 val server = activeServer
                 if (server != null && !manualDisconnectRequested.get()) {
@@ -178,16 +222,23 @@ class VpnGateVpnService : VpnService() {
                 }
             }
         } else {
-            EventBus.setConnectionState(ConnectionState.IDLE)
-            EventBus.log("Service", "VPN Tunnel disconnected.")
-            disconnect(userInitiated = false)
+            val nextState = if (wasEstablished) ConnectionState.IDLE else ConnectionState.ERROR
+            EventBus.setConnectionState(nextState)
+            EventBus.log(
+                "Service",
+                if (wasEstablished) "VPN Tunnel disconnected." else "VPN connection failed.",
+                isError = !wasEstablished
+            )
+            cleanupResources()
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            stopSelf()
         }
     }
 
-    private fun startStatsUpdater() {
+    private fun startStatsUpdater(attemptId: Int) {
         statsJob?.cancel()
         statsJob = serviceScope.launch {
-            while (isActive && EventBus.connectionState.value == ConnectionState.CONNECTED) {
+            while (isActive && attemptId == attemptCounter.get() && EventBus.connectionState.value == ConnectionState.CONNECTED) {
                 delay(1000L)
                 updateNotification(ConnectionState.CONNECTED, EventBus.trafficStats.value)
             }
@@ -218,11 +269,12 @@ class VpnGateVpnService : VpnService() {
         }
     }
 
-    private fun disconnect(userInitiated: Boolean) {
-        manualDisconnectRequested.set(userInitiated)
+    private fun cleanupResources() {
         watchdog?.stop()
         statsJob?.cancel()
         statsJob = null
+        reconnectJob?.cancel()
+        reconnectJob = null
         connectionJob?.cancel()
         connectionJob = null
 
@@ -233,17 +285,22 @@ class VpnGateVpnService : VpnService() {
             tunInterface?.close()
         } catch (_: Exception) {}
         tunInterface = null
-
-        EventBus.setConnectionState(ConnectionState.IDLE)
+        tunnelEstablished.set(false)
         EventBus.updateTrafficStats(TrafficStats())
+    }
 
+    private fun disconnect(userInitiated: Boolean) {
+        manualDisconnectRequested.set(userInitiated)
+        attemptCounter.incrementAndGet()
+        cleanupResources()
+        EventBus.setConnectionState(ConnectionState.IDLE)
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
 
     override fun onDestroy() {
         isServiceRunning = false
-        disconnect(userInitiated = true)
+        cleanupResources()
         serviceScope.cancel()
         super.onDestroy()
     }

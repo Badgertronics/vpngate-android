@@ -202,9 +202,41 @@ class ServerRepository(private val context: Context, private val prefs: Preferen
             val rawTraffic = getLong("totaltraffic").takeIf { it > 0 } ?: getLong("total_traffic")
             val rawConfigB64 = getStr("openvpn_configdata_base64").ifEmpty { getStr("openvpn_config") }
 
-            // Extract protocol ports if available
-            val sslPort = 443 // VPN Gate servers always expose SoftEther SSL-VPN on 443 / custom
-            val sstpHost = hostname.ifEmpty { ip }
+            // Extract real OpenVPN port/proto from embedded config when available
+            val sslPort = 443 // VPN Gate servers expose SoftEther SSL-VPN / SSTP on 443
+            var ovpnTcpPort: Int? = null
+            var ovpnUdpPort: Int? = null
+            if (rawConfigB64.isNotEmpty()) {
+                try {
+                    val ovpnText = String(
+                        android.util.Base64.decode(rawConfigB64, android.util.Base64.DEFAULT),
+                        Charsets.UTF_8
+                    )
+                    var isUdp = false
+                    var parsedPort: Int? = null
+                    for (rawLine in ovpnText.lineSequence()) {
+                        val trimmedLine = rawLine.trim()
+                        if (trimmedLine.startsWith("proto ")) {
+                            isUdp = trimmedLine.lowercase().contains("udp")
+                        } else if (trimmedLine.startsWith("remote ")) {
+                            val parts = trimmedLine.split("\\s+".toRegex())
+                            if (parts.size >= 3) parsedPort = parts[2].toIntOrNull()
+                            if (parts.size >= 4) isUdp = parts[3].lowercase().startsWith("udp")
+                        }
+                    }
+                    if (parsedPort != null) {
+                        if (isUdp) ovpnUdpPort = parsedPort else ovpnTcpPort = parsedPort
+                    }
+                } catch (_: Exception) {}
+            }
+            if (ovpnTcpPort == null && ovpnUdpPort == null && rawConfigB64.isNotEmpty()) {
+                ovpnTcpPort = 443
+            }
+            val sstpHost = if (hostname.isNotEmpty()) {
+                if (hostname.endsWith(".opengw.net", ignoreCase = true)) hostname else "$hostname.opengw.net"
+            } else {
+                ip
+            }
             val sstpPort = 443
 
             val server = VpnServer(
@@ -216,7 +248,7 @@ class ServerRepository(private val context: Context, private val prefs: Preferen
                 country = country,
                 countryCode = countryCode,
                 sessions = getInt("numvpnsessions").takeIf { it > 0 } ?: getInt("sessions"),
-                uptimeSeconds = getLong("uptime"),
+                uptimeSeconds = getLong("uptime") / 1000L,
                 totalUsers = getLong("totalusers"),
                 totalTrafficBytes = rawTraffic,
                 logPolicy = getStr("logtype").ifEmpty { getStr("log_policy") },
@@ -224,8 +256,8 @@ class ServerRepository(private val context: Context, private val prefs: Preferen
                 openVpnConfigBase64 = rawConfigB64,
                 sslVpnPort = sslPort,
                 l2tpSupported = true,
-                openvpnTcpPort = 443,
-                openvpnUdpPort = 1194,
+                openvpnTcpPort = ovpnTcpPort,
+                openvpnUdpPort = ovpnUdpPort,
                 sstpHost = sstpHost,
                 sstpPort = sstpPort
             )

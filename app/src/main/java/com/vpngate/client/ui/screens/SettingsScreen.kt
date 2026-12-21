@@ -104,6 +104,7 @@ fun SettingsScreen(prefs: PreferencesManager) {
     var newTargetText by remember { mutableStateOf("") }
     var isCheckingUpdates by remember { mutableStateOf(false) }
     var updateDialogMessage by remember { mutableStateOf<String?>(null) }
+    var updateDownloadUrl by remember { mutableStateOf<String?>(null) }
 
     Scaffold(
         topBar = {
@@ -281,7 +282,7 @@ fun SettingsScreen(prefs: PreferencesManager) {
                             ) {
                                 Text(text = target, style = MaterialTheme.typography.bodyMedium)
                                 Checkbox(
-                                    checked = true,
+                                    checked = targets.contains(target),
                                     onCheckedChange = { enabled ->
                                         prefs.setTargetEnabled(target, enabled)
                                     }
@@ -396,9 +397,10 @@ fun SettingsScreen(prefs: PreferencesManager) {
                         onClick = {
                             isCheckingUpdates = true
                             scope.launch(Dispatchers.IO) {
-                                checkForUpdates { result ->
+                                checkForUpdates { message, url ->
                                     isCheckingUpdates = false
-                                    updateDialogMessage = result
+                                    updateDialogMessage = message
+                                    updateDownloadUrl = url
                                 }
                             }
                         },
@@ -536,14 +538,45 @@ fun SettingsScreen(prefs: PreferencesManager) {
         // Update Dialog
         updateDialogMessage?.let { msg ->
             AlertDialog(
-                onDismissRequest = { updateDialogMessage = null },
+                onDismissRequest = {
+                    updateDialogMessage = null
+                    updateDownloadUrl = null
+                },
                 title = { Text("Update Status") },
                 text = { Text(msg) },
                 confirmButton = {
-                    Button(onClick = { updateDialogMessage = null }) {
-                        Text("OK")
+                    if (!updateDownloadUrl.isNullOrBlank()) {
+                        Button(onClick = {
+                            val targetUrl = updateDownloadUrl!!
+                            updateDialogMessage = null
+                            updateDownloadUrl = null
+                            try {
+                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(targetUrl)))
+                            } catch (_: Exception) {
+                                Toast.makeText(context, "Could not open download URL", Toast.LENGTH_SHORT).show()
+                            }
+                        }) {
+                            Text("Download APK")
+                        }
+                    } else {
+                        Button(onClick = {
+                            updateDialogMessage = null
+                            updateDownloadUrl = null
+                        }) {
+                            Text("OK")
+                        }
                     }
-                }
+                },
+                dismissButton = if (!updateDownloadUrl.isNullOrBlank()) {
+                    {
+                        TextButton(onClick = {
+                            updateDialogMessage = null
+                            updateDownloadUrl = null
+                        }) {
+                            Text("Later")
+                        }
+                    }
+                } else null
             )
         }
     }
@@ -607,7 +640,7 @@ private fun CryptoAddressRow(context: Context, coinName: String, address: String
     }
 }
 
-private fun checkForUpdates(onResult: (String) -> Unit) {
+private fun checkForUpdates(onResult: (message: String, downloadUrl: String?) -> Unit) {
     val client = OkHttpClient()
     for (url in Config.RELEASE_API_MIRRORS) {
         try {
@@ -621,14 +654,29 @@ private fun checkForUpdates(onResult: (String) -> Unit) {
                     val tagName = json.optString("tag_name", "").removePrefix("v").removePrefix("V")
                     val currentVersion = Config.VERSION.removePrefix("v").removePrefix("V")
                     if (tagName.isNotEmpty() && tagName != currentVersion) {
-                        onResult("A new version is available: v$tagName (current: v$currentVersion)!\n\nRelease notes:\n${json.optString("body", "No changelog provided.")}")
+                        var apkUrl: String? = json.optString("html_url", "").ifBlank { null }
+                        val assets = json.optJSONArray("assets")
+                        if (assets != null) {
+                            for (i in 0 until assets.length()) {
+                                val asset = assets.optJSONObject(i) ?: continue
+                                val name = asset.optString("name", "").lowercase()
+                                if (name.endsWith(".apk") && (name.contains("arm64") || name.contains("universal"))) {
+                                    apkUrl = asset.optString("browser_download_url", "").ifBlank { apkUrl }
+                                    break
+                                }
+                            }
+                        }
+                        onResult(
+                            "A new version is available: v$tagName (current: v$currentVersion)!\n\nRelease notes:\n${json.optString("body", "No changelog provided.")}",
+                            apkUrl
+                        )
                     } else {
-                        onResult("You are running the latest version of VPN Gate (v${Config.VERSION}).")
+                        onResult("You are running the latest version of VPN Gate (v${Config.VERSION}).", null)
                     }
                     return
                 }
             }
         } catch (_: Exception) {}
     }
-    onResult("You are running the latest version of VPN Gate (v${Config.VERSION}).")
+    onResult("Could not check for updates right now. Please try again later.", null)
 }

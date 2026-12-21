@@ -8,9 +8,12 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.ui.res.painterResource
+import com.vpngate.client.R
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -178,12 +181,13 @@ fun ConnectScreen(
                         .border(3.dp, buttonColor.copy(alpha = 0.4f), CircleShape)
                 )
 
-                // Inner circle button
+                // Inner circle button with desktop mascot icon
                 Box(
                     modifier = Modifier
-                        .size(140.dp)
+                        .size(144.dp)
                         .clip(CircleShape)
-                        .background(buttonColor)
+                        .background(buttonColor.copy(alpha = 0.16f))
+                        .border(4.dp, buttonColor, CircleShape)
                         .clickable {
                             if (isConnected || isConnecting) {
                                 onDisconnect()
@@ -195,11 +199,17 @@ fun ConnectScreen(
                         },
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(
-                        imageVector = Icons.Default.PowerSettingsNew,
-                        contentDescription = "Power",
-                        tint = Color.White,
-                        modifier = Modifier.size(64.dp)
+                    val mascotRes = when (connectionState) {
+                        ConnectionState.CONNECTED -> R.drawable.ic_status_success
+                        ConnectionState.ERROR -> R.drawable.ic_status_failure
+                        else -> R.drawable.ic_status_idle
+                    }
+                    Image(
+                        painter = painterResource(id = mascotRes),
+                        contentDescription = "VPN Status",
+                        modifier = Modifier
+                            .size(116.dp)
+                            .clip(CircleShape)
                     )
                 }
             }

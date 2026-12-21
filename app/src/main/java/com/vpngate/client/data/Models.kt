@@ -9,7 +9,7 @@ enum class Protocol(val code: String, val label: String, val shortLabel: String)
     OPENVPN("openvpn", "OpenVPN", "OpenVPN");
 
     companion object {
-        val ORDER = listOf(SSLVP, L2TP, SSTP, OPENVPN)
+        val ORDER = listOf(SSTP, OPENVPN, SSLVP, L2TP)
 
         fun fromCode(code: String): Protocol? {
             return entries.firstOrNull { it.code.equals(code, ignoreCase = true) }

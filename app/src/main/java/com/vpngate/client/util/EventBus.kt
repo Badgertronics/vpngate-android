@@ -45,6 +45,7 @@ object EventBus {
         _trafficStats.value = stats
     }
 
+    @Synchronized
     fun log(tag: String, message: String, isError: Boolean = false) {
         val entry = LogEntry(
             timestamp = timeFormat.format(Date()),
@@ -59,6 +60,13 @@ object EventBus {
         }
         _logs.value = current
         _logEvents.tryEmit(entry)
+        try {
+            if (isError) {
+                android.util.Log.e("VpnGate/$tag", message)
+            } else {
+                android.util.Log.i("VpnGate/$tag", message)
+            }
+        } catch (_: Throwable) {}
     }
 
     fun clearLogs() {

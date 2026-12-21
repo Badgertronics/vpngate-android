@@ -44,47 +44,11 @@ class OpenVpnEngine : ProtocolEngine {
     override suspend fun connect(
         server: VpnServer,
         vpnService: VpnService,
-        tunFd: FileDescriptor,
+        onTunnelReady: (TunnelConfig) -> FileDescriptor?,
         emitLog: (String, Boolean) -> Unit
     ) = withContext(Dispatchers.IO) {
-        val ovpnConfig = if (server.openVpnConfigBase64.isNotEmpty()) {
-            try {
-                String(Base64.decode(server.openVpnConfigBase64, Base64.DEFAULT), Charsets.UTF_8)
-            } catch (e: Exception) {
-                ""
-            }
-        } else ""
-
-        var remoteHost = server.ip.ifEmpty { server.hostname }
-        var remotePort = server.openvpnUdpPort ?: server.openvpnTcpPort ?: 1194
-        var isUdp = true
-
-        if (ovpnConfig.isNotEmpty()) {
-            val lines = ovpnConfig.lines()
-            for (line in lines) {
-                val trimmed = line.trim()
-                if (trimmed.startsWith("remote ")) {
-                    val parts = trimmed.split("\\s+".toRegex())
-                    if (parts.size >= 2) remoteHost = parts[1]
-                    if (parts.size >= 3) parts[2].toIntOrNull()?.let { remotePort = it }
-                    if (parts.size >= 4) isUdp = parts[3].lowercase().startsWith("udp")
-                } else if (trimmed.startsWith("proto ")) {
-                    isUdp = trimmed.lowercase().contains("udp")
-                }
-            }
-        }
-
-        val protoName = if (isUdp) "UDP" else "TCP"
-        emitLog("Connecting to OpenVPN relay at $remoteHost:$remotePort ($protoName)...", false)
-        isRunning.set(true)
-
-        val serverAddr = InetAddress.getByName(remoteHost)
-
-        if (isUdp) {
-            connectUdp(serverAddr, remotePort, vpnService, tunFd, emitLog)
-        } else {
-            connectTcp(remoteHost, remotePort, vpnService, tunFd, emitLog)
-        }
+        emitLog("OpenVPN native engine (ics-openvpn / openvpn3) is not bundled yet. Please use MS-SSTP on Android for live VPN Gate connections.", true)
+        throw UnsupportedOperationException("OpenVPN native library is not yet bundled in this build; use MS-SSTP.")
     }
 
     private suspend fun connectUdp(
