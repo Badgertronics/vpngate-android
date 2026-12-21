@@ -48,7 +48,7 @@ fun ServerDetailsSheet(
 ) {
     val flag = CountryData.getFlagEmoji(server.countryCode)
     var selectedProtocol by remember {
-        mutableStateOf(server.supportedProtocols.firstOrNull() ?: Protocol.SSLVP)
+        mutableStateOf(server.supportedProtocols.firstOrNull() ?: Protocol.SSTP)
     }
 
     ModalBottomSheet(

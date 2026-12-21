@@ -38,6 +38,8 @@ import androidx.navigation.compose.rememberNavController
 import com.vpngate.client.VpnGateApplication
 import com.vpngate.client.data.Protocol
 import com.vpngate.client.data.VpnServer
+import com.vpngate.client.protocol.OpenVpnManager
+import com.vpngate.client.protocol.SoftEtherManager
 import com.vpngate.client.service.VpnGateVpnService
 import com.vpngate.client.ui.navigation.Screen
 import com.vpngate.client.ui.screens.ConnectScreen
@@ -50,6 +52,7 @@ import com.vpngate.client.util.EventBus
 class MainActivity : ComponentActivity() {
 
     private var pendingConnectAction: Pair<VpnServer, Protocol>? = null
+    private var activeProtocol: Protocol = Protocol.SSTP
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -93,6 +96,7 @@ class MainActivity : ComponentActivity() {
 
                     fun triggerConnect(server: VpnServer, protocol: Protocol) {
                         EventBus.setActiveServer(server)
+                        EventBus.setActiveProtocol(protocol)
                         val prepareIntent = VpnService.prepare(this)
                         if (prepareIntent != null) {
                             pendingConnectAction = Pair(server, protocol)
@@ -103,10 +107,16 @@ class MainActivity : ComponentActivity() {
                     }
 
                     fun triggerDisconnect() {
-                        val intent = Intent(this, VpnGateVpnService::class.java).apply {
-                            action = VpnGateVpnService.ACTION_DISCONNECT
+                        when (activeProtocol) {
+                            Protocol.OPENVPN -> OpenVpnManager.disconnect(this)
+                            Protocol.SSLVP -> SoftEtherManager.disconnect(this)
+                            else -> {
+                                val intent = Intent(this, VpnGateVpnService::class.java).apply {
+                                    action = VpnGateVpnService.ACTION_DISCONNECT
+                                }
+                                startService(intent)
+                            }
                         }
-                        startService(intent)
                     }
 
                     Scaffold(
@@ -178,6 +188,31 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun startVpnService(server: VpnServer, protocol: Protocol) {
+        // Ensure any previously active protocol service is stopped before switching
+        if (activeProtocol != protocol) {
+            when (activeProtocol) {
+                Protocol.OPENVPN -> OpenVpnManager.disconnect(this)
+                Protocol.SSLVP -> SoftEtherManager.disconnect(this)
+                else -> try {
+                    startService(Intent(this, VpnGateVpnService::class.java).apply {
+                        action = VpnGateVpnService.ACTION_DISCONNECT
+                    })
+                } catch (_: Exception) {}
+            }
+        }
+        activeProtocol = protocol
+        EventBus.setActiveProtocol(protocol)
+        when (protocol) {
+            Protocol.OPENVPN -> {
+                OpenVpnManager.connect(this, server)
+                return
+            }
+            Protocol.SSLVP -> {
+                SoftEtherManager.connect(this, server)
+                return
+            }
+            else -> {}
+        }
         val intent = Intent(this, VpnGateVpnService::class.java).apply {
             action = VpnGateVpnService.ACTION_CONNECT
             putExtra(VpnGateVpnService.EXTRA_PROTOCOL, protocol.code)

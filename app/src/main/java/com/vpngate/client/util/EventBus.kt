@@ -2,6 +2,7 @@ package com.vpngate.client.util
 
 import com.vpngate.client.data.ConnectionState
 import com.vpngate.client.data.LogEntry
+import com.vpngate.client.data.Protocol
 import com.vpngate.client.data.TrafficStats
 import com.vpngate.client.data.VpnServer
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -24,6 +25,9 @@ object EventBus {
     private val _activeServer = MutableStateFlow<VpnServer?>(null)
     val activeServer: StateFlow<VpnServer?> = _activeServer.asStateFlow()
 
+    private val _activeProtocol = MutableStateFlow<Protocol?>(null)
+    val activeProtocol: StateFlow<Protocol?> = _activeProtocol.asStateFlow()
+
     private val _trafficStats = MutableStateFlow(TrafficStats())
     val trafficStats: StateFlow<TrafficStats> = _trafficStats.asStateFlow()
 
@@ -39,6 +43,10 @@ object EventBus {
 
     fun setActiveServer(server: VpnServer?) {
         _activeServer.value = server
+    }
+
+    fun setActiveProtocol(protocol: Protocol?) {
+        _activeProtocol.value = protocol
     }
 
     fun updateTrafficStats(stats: TrafficStats) {

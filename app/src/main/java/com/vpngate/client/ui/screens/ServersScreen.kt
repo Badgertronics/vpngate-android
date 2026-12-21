@@ -371,7 +371,7 @@ fun ServersScreen(
                             },
                             onConnect = {
                                 EventBus.setActiveServer(server)
-                                val proto = server.supportedProtocols.firstOrNull() ?: Protocol.SSLVP
+                                val proto = server.supportedProtocols.firstOrNull() ?: Protocol.SSTP
                                 onConnectServer(server, proto)
                             },
                             onShowDetails = {

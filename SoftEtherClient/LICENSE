@@ -1,0 +1,35 @@
+SoftEther-Android-Module (SoftEtherClient)
+
+Copyright (c) 2026 hoang-rio. All rights reserved.
+
+The original code in this module is licensed under the GNU General Public
+License, version 3 (GPLv3).
+
+This program is free software: you can redistribute it and/or modify it under
+the terms of the GNU General Public License as published by the Free Software
+Foundation, version 3 of the License.
+
+This program is distributed in the hope that it will be useful, but WITHOUT
+ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
+FOR A PARTICULAR PURPOSE. See the GNU General Public License for more details.
+
+The full text of the GNU General Public License v3 is provided in:
+  LICENSE.GPLv3.txt
+
+-------------------------------------------------------------------------------
+Third-Party Components
+-------------------------------------------------------------------------------
+
+This license applies to the original SoftEther-Android-Module code in this
+repository/module, to the extent it is owned by the copyright holder.
+Third-party components included or referenced remain under their own licenses
+and are not re-licensed by this notice. See THIRD_PARTY_NOTICES.md for details.
+
+Notable third-party components:
+  - OpenSSL 3.6.5 (Apache License 2.0) - prebuilt binaries and headers
+  - SoftEtherVPN_Stable (Apache License 2.0) - external protocol reference only,
+    not bundled in this module
+
+When distributing this software, you must comply with GPLv3 for the original
+module code and with the licenses/notices required by any third-party
+components you distribute.

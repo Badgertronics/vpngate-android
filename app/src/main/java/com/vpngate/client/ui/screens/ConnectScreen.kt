@@ -1,5 +1,12 @@
 package com.vpngate.client.ui.screens
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.os.Build
+import android.provider.Settings
+import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -12,6 +19,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import com.vpngate.client.R
 import androidx.compose.foundation.layout.Arrangement
@@ -85,12 +93,17 @@ fun ConnectScreen(
 ) {
     val connectionState by EventBus.connectionState.collectAsState()
     val activeServer by EventBus.activeServer.collectAsState()
+    val activeProtocol by EventBus.activeProtocol.collectAsState()
     val trafficStats by EventBus.trafficStats.collectAsState()
     val defaultProtocol by prefs.defaultProtocol.collectAsState()
+    val context = LocalContext.current
 
-    var selectedProtocol by remember(defaultProtocol, activeServer) {
+    var selectedProtocol by remember(activeServer, activeProtocol) {
         mutableStateOf(
-            activeServer?.supportedProtocols?.firstOrNull() ?: defaultProtocol
+            activeProtocol
+                ?: activeServer?.supportedProtocols?.firstOrNull { it == defaultProtocol }
+                ?: activeServer?.supportedProtocols?.firstOrNull()
+                ?: defaultProtocol
         )
     }
 
@@ -156,7 +169,7 @@ fun ConnectScreen(
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = if (isConnected) "Traffic encrypted via ${selectedProtocol.label}"
+                    text = if (isConnected) "Traffic encrypted via ${(activeProtocol ?: selectedProtocol).label}"
                            else "Tap the button below to connect",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -335,6 +348,66 @@ fun ConnectScreen(
                             enabled = !isConnected && isSupported,
                             label = { Text(proto.shortLabel, fontSize = 11.sp) }
                         )
+                    }
+                }
+
+                AnimatedVisibility(visible = selectedProtocol == Protocol.L2TP && !isConnected) {
+                    Card(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 10.dp),
+                        shape = RoundedCornerShape(12.dp),
+                        colors = CardDefaults.cardColors(
+                            containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f)
+                        )
+                    ) {
+                        Column(modifier = Modifier.padding(12.dp)) {
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                                Text(
+                                    text = "Android 12+ removed built-in L2TP/IPsec",
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 12.sp
+                                )
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Text(
+                                    text = "Use MS-SSTP, OpenVPN, or SoftEther SSL-VPN for native one-tap connections on this device.",
+                                    fontSize = 11.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            } else {
+                                Text(
+                                    text = "L2TP/IPsec uses Android's built-in VPN",
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 12.sp
+                                )
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Text(
+                                    text = "IP: ${activeServer?.ip ?: "-"}  •  PSK: vpn  •  User: vpn  •  Pass: vpn",
+                                    fontSize = 11.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Spacer(modifier = Modifier.height(8.dp))
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    OutlinedButton(onClick = {
+                                        val ip = activeServer?.ip.orEmpty()
+                                        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                        cm.setPrimaryClip(ClipData.newPlainText("VPN Gate L2TP", ip))
+                                        Toast.makeText(context, "Copied server IP ($ip)", Toast.LENGTH_SHORT).show()
+                                    }) {
+                                        Text("Copy IP", fontSize = 11.sp)
+                                    }
+                                    OutlinedButton(onClick = {
+                                        try {
+                                            context.startActivity(Intent(Settings.ACTION_VPN_SETTINGS))
+                                        } catch (_: Exception) {
+                                            Toast.makeText(context, "Could not open VPN settings", Toast.LENGTH_SHORT).show()
+                                        }
+                                    }) {
+                                        Text("VPN Settings", fontSize = 11.sp)
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }

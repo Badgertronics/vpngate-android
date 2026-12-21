@@ -14,5 +14,6 @@ local.properties
 *.ap_
 .kotlin
 dist_release/
+SoftEtherClient/src/main/cpp/openssl/
 
 

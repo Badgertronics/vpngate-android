@@ -15,3 +15,5 @@ dependencyResolutionManagement {
 
 rootProject.name = "vpngate-android"
 include(":app")
+include(":vpnLib")
+include(":SoftEtherClient")
