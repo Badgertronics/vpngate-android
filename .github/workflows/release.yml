@@ -37,6 +37,24 @@ jobs:
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
 
+      - name: Install NDK 26.3 and CMake 3.22.1
+        run: |
+          yes | "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null 2>&1 || true
+          "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" "ndk;26.3.11579264" "cmake;3.22.1"
+
+      - name: Prepare OpenSSL 3.6.5 headers for SoftEtherClient
+        run: |
+          if [ ! -d "SoftEtherClient/src/main/cpp/openssl/include/openssl" ]; then
+            rm -rf SoftEtherClient/src/main/cpp/openssl
+            git clone --depth 1 --branch openssl-3.6.5 https://github.com/openssl/openssl.git SoftEtherClient/src/main/cpp/openssl
+          fi
+          cd SoftEtherClient/src/main/cpp/openssl
+          export ANDROID_NDK_ROOT="${ANDROID_HOME}/ndk/26.3.11579264"
+          export PATH="${ANDROID_NDK_ROOT}/toolchains/llvm/prebuilt/linux-x86_64/bin:${PATH}"
+          ./Configure android-arm64 -D__ANDROID_API__=24 no-shared no-tests
+          make build_generated
+          cd ../../../..
+
       - name: Build Release APKs
         run: ./gradlew assembleRelease --no-daemon
 
