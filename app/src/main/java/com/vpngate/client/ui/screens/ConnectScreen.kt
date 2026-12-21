@@ -4,6 +4,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.graphics.BitmapFactory
 import android.os.Build
 import android.provider.Settings
 import android.widget.Toast
@@ -58,8 +59,10 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -68,9 +71,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import com.vpngate.client.data.ConnectionState
 import com.vpngate.client.data.CountryData
 import com.vpngate.client.data.PreferencesManager
@@ -109,6 +120,51 @@ fun ConnectScreen(
 
     val isConnected = connectionState == ConnectionState.CONNECTED
     val isConnecting = connectionState == ConnectionState.CONNECTING || connectionState == ConnectionState.RECONNECTING
+
+    // Load first frame synchronously for instant idle state, and remaining frames asynchronously
+    val firstConnectingFrame = remember(context) {
+        try {
+            context.assets.open("connecting/frame_001.webp").use { stream ->
+                BitmapFactory.decodeStream(stream)?.asImageBitmap()
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+    var connectingFrames by remember(context) {
+        mutableStateOf<List<ImageBitmap>>(listOfNotNull(firstConnectingFrame))
+    }
+    LaunchedEffect(context) {
+        val loaded = withContext(Dispatchers.IO) {
+            try {
+                val names = context.assets.list("connecting")?.sorted().orEmpty()
+                names.mapNotNull { name ->
+                    context.assets.open("connecting/$name").use { stream ->
+                        BitmapFactory.decodeStream(stream)?.asImageBitmap()
+                    }
+                }
+            } catch (_: Exception) {
+                emptyList()
+            }
+        }
+        if (loaded.isNotEmpty()) {
+            connectingFrames = loaded
+        }
+    }
+    var currentFrameIndex by remember { mutableIntStateOf(0) }
+    LaunchedEffect(isConnecting, connectingFrames.size) {
+        if (isConnecting && connectingFrames.size > 1) {
+            while (true) {
+                delay(45L)
+                currentFrameIndex = (currentFrameIndex + 1) % connectingFrames.size
+            }
+        } else {
+            currentFrameIndex = 0
+        }
+    }
+    val grayscaleFilter = remember {
+        ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(0f) })
+    }
 
     // Pulsing animation for connecting/connected state
     val infiniteTransition = rememberInfiniteTransition(label = "pulse")
@@ -181,23 +237,23 @@ fun ConnectScreen(
             // 2. Hero Animated Power Button
             Box(
                 modifier = Modifier
-                    .size(200.dp)
+                    .size(236.dp)
                     .scale(pulseScale),
                 contentAlignment = Alignment.Center
             ) {
                 // Outer ring
                 Box(
                     modifier = Modifier
-                        .size(190.dp)
+                        .size(224.dp)
                         .clip(CircleShape)
                         .background(buttonColor.copy(alpha = 0.12f))
                         .border(3.dp, buttonColor.copy(alpha = 0.4f), CircleShape)
                 )
 
-                // Inner circle button with desktop mascot icon
+                // Inner circle button with desktop mascot icon / connecting animation
                 Box(
                     modifier = Modifier
-                        .size(144.dp)
+                        .size(176.dp)
                         .clip(CircleShape)
                         .background(buttonColor.copy(alpha = 0.16f))
                         .border(4.dp, buttonColor, CircleShape)
@@ -212,18 +268,51 @@ fun ConnectScreen(
                         },
                     contentAlignment = Alignment.Center
                 ) {
-                    val mascotRes = when (connectionState) {
-                        ConnectionState.CONNECTED -> R.drawable.ic_status_success
-                        ConnectionState.ERROR -> R.drawable.ic_status_failure
-                        else -> R.drawable.ic_status_idle
+                    when {
+                        connectionState == ConnectionState.CONNECTED -> {
+                            Image(
+                                painter = painterResource(id = R.drawable.ic_status_success),
+                                contentDescription = "VPN Connected",
+                                contentScale = ContentScale.Fit,
+                                modifier = Modifier.size(128.dp)
+                            )
+                        }
+                        connectionState == ConnectionState.ERROR -> {
+                            Image(
+                                painter = painterResource(id = R.drawable.ic_status_failure),
+                                contentDescription = "VPN Connection Failed",
+                                contentScale = ContentScale.Fit,
+                                modifier = Modifier.size(128.dp)
+                            )
+                        }
+                        isConnecting && connectingFrames.isNotEmpty() -> {
+                            val idx = currentFrameIndex.coerceIn(0, connectingFrames.lastIndex)
+                            Image(
+                                bitmap = connectingFrames[idx],
+                                contentDescription = "VPN Connecting",
+                                contentScale = ContentScale.Fit,
+                                modifier = Modifier.size(134.dp)
+                            )
+                        }
+                        firstConnectingFrame != null -> {
+                            Image(
+                                bitmap = firstConnectingFrame,
+                                contentDescription = "VPN Idle",
+                                contentScale = ContentScale.Fit,
+                                colorFilter = grayscaleFilter,
+                                modifier = Modifier.size(134.dp)
+                            )
+                        }
+                        else -> {
+                            Image(
+                                painter = painterResource(id = R.drawable.ic_status_idle),
+                                contentDescription = "VPN Idle",
+                                contentScale = ContentScale.Fit,
+                                colorFilter = grayscaleFilter,
+                                modifier = Modifier.size(134.dp)
+                            )
+                        }
                     }
-                    Image(
-                        painter = painterResource(id = mascotRes),
-                        contentDescription = "VPN Status",
-                        modifier = Modifier
-                            .size(116.dp)
-                            .clip(CircleShape)
-                    )
                 }
             }
 
