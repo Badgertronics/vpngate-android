@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <video  src="demo/demo.mp4" alt="VPN Gate Android Demo" autoplay loop muted playsinline width="300">
+  <img src="demo/demo.gif" alt="VPN Gate Android Demo" width="300">
 </p>
 
 Built with **Material Design 3 (Material You)**, offering native multi-protocol support, resilient multi-tier server fetching, parallel latency testing, and automated watchdog reconnection — targeting **Android 7.0+ (API 24)**.
