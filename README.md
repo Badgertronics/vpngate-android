@@ -97,5 +97,5 @@ If this app helps you stay connected and browse freely, consider buying me a cof
 
 - Created and maintained by **Mr. Honey Badger ([Badgertronics](https://github.com/Badgertronics))**.
 - Relay infrastructure provided by the **[VPN Gate Project](https://www.vpngate.net)** (University of Tsukuba, Japan).
-- Integrates open-source native libraries from [`ics-openvpn`](https://github.com/schwabe/ics-openvpn) and [`SoftEther-Android-Module`](https://github.com/hoang-rio/SoftEther-Android-Module).
-- Distributed under the MIT License.
+- Integrates open-source GPLv3 modules from [`SoftEther-Android-Module`](https://github.com/hoang-rio/SoftEther-Android-Module) (`SoftEtherClient/`, see [`SoftEtherClient/LICENSE`](SoftEtherClient/LICENSE) and [`SoftEtherClient/THIRD_PARTY_NOTICES.md`](SoftEtherClient/THIRD_PARTY_NOTICES.md)) and [`ics-openvpn`](https://github.com/schwabe/ics-openvpn) / [`vpngate-connector`](https://github.com/hoang-rio/vpngate-connector) (`vpnLib/`, see [`vpnLib/LICENSE`](vpnLib/LICENSE) and [`vpnLib/doc/ICS-OPENVPN-LICENSE.txt`](vpnLib/doc/ICS-OPENVPN-LICENSE.txt)).
+- Distributed under the **GNU General Public License v3.0 (GPLv3)** — see the root [`LICENSE`](LICENSE) file for full terms. Third-party components (including OpenSSL under Apache License 2.0) retain their respective licenses and notices. Corresponding source code for all releases is available in this repository under the matching release tags.
