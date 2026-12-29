@@ -1,6 +1,7 @@
 package com.vpngate.client.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -18,6 +19,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Sort
@@ -46,6 +48,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -68,7 +71,7 @@ import com.vpngate.client.ui.components.ServerDetailsSheet
 import com.vpngate.client.util.EventBus
 import kotlinx.coroutines.launch
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
 fun ServersScreen(
     repository: ServerRepository,
@@ -89,8 +92,18 @@ fun ServersScreen(
 
     var showSortMenu by remember { mutableStateOf(false) }
     var showCountryMenu by remember { mutableStateOf(false) }
-    var detailSheetServer by remember { mutableStateOf<VpnServer?>(null) }
+    var detailSheetServerKey by remember { mutableStateOf<String?>(null) }
+    val detailSheetServer = remember(servers, detailSheetServerKey) {
+        detailSheetServerKey?.let { key ->
+            servers.firstOrNull { (it.ip.ifEmpty { it.hostname }) == key }
+        }
+    }
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val listState = rememberLazyListState()
+
+    LaunchedEffect(sortOption, selectedCountryFilter, selectedProtocolFilter) {
+        listState.scrollToItem(0)
+    }
 
     // Compute unique countries with counts
     val countryCounts = remember(servers) {
@@ -131,31 +144,50 @@ fun ServersScreen(
         val sorted = when (sortOption) {
             SortOption.RECOMMENDED -> list.sortedWith(
                 compareByDescending<VpnServer> {
-                    val pingWeight = if (it.realPingMs != null && it.realPingMs!! > 0) {
-                        (1000 - it.realPingMs!!).coerceAtLeast(0) * 1000
-                    } else 0
+                    val ping = it.realPingMs
+                    val pingWeight = when {
+                        ping == null -> 0L
+                        ping < 0 -> -1_000_000_000L
+                        else -> (1000 - ping).coerceAtLeast(0).toLong() * 1000L
+                    }
                     it.score + pingWeight + (it.speedMbps * 100).toLong()
-                }
+                }.thenBy { it.ip }
             )
-            SortOption.REAL_PING -> list.sortedWith { a, b ->
-                val pa = a.realPingMs
-                val pb = b.realPingMs
-                when {
-                    pa == pb -> 0
-                    pa == null -> 1
-                    pb == null -> -1
-                    pa < 0 -> 1
-                    pb < 0 -> -1
-                    else -> pa.compareTo(pb)
-                }
-            }
-            SortOption.SPEED -> list.sortedByDescending { it.speedMbps }
-            SortOption.VPNGATE_PING -> list.sortedBy { if (it.pingMs > 0) it.pingMs else Int.MAX_VALUE }
-            SortOption.SESSIONS -> list.sortedByDescending { it.sessions }
-            SortOption.UPTIME -> list.sortedByDescending { it.uptimeSeconds }
-            SortOption.TOTAL_TRAFFIC -> list.sortedByDescending { it.totalTrafficBytes }
-            SortOption.COUNTRY -> list.sortedBy { it.country }
-            SortOption.HOSTNAME -> list.sortedBy { it.hostname }
+            SortOption.REAL_PING -> list.sortedWith(
+                compareBy<VpnServer> {
+                    val p = it.realPingMs
+                    when {
+                        p != null && p >= 0 -> 0
+                        p == null -> 1
+                        else -> 2
+                    }
+                }.thenBy {
+                    val p = it.realPingMs
+                    if (p != null && p >= 0) p else Int.MAX_VALUE
+                }.thenByDescending { it.score }
+                    .thenBy { it.ip }
+            )
+            SortOption.SPEED -> list.sortedWith(
+                compareByDescending<VpnServer> { it.speedMbps }.thenBy { it.ip }
+            )
+            SortOption.VPNGATE_PING -> list.sortedWith(
+                compareBy<VpnServer> { if (it.pingMs > 0) it.pingMs else Int.MAX_VALUE }.thenBy { it.ip }
+            )
+            SortOption.SESSIONS -> list.sortedWith(
+                compareByDescending<VpnServer> { it.sessions }.thenBy { it.ip }
+            )
+            SortOption.UPTIME -> list.sortedWith(
+                compareByDescending<VpnServer> { it.uptimeSeconds }.thenBy { it.ip }
+            )
+            SortOption.TOTAL_TRAFFIC -> list.sortedWith(
+                compareByDescending<VpnServer> { it.totalTrafficBytes }.thenBy { it.ip }
+            )
+            SortOption.COUNTRY -> list.sortedWith(
+                compareBy<VpnServer> { it.country.lowercase() }.thenBy { it.ip }
+            )
+            SortOption.HOSTNAME -> list.sortedWith(
+                compareBy<VpnServer> { it.hostname.lowercase() }.thenBy { it.ip }
+            )
         }
 
         sorted.toList()
@@ -300,6 +332,9 @@ fun ServersScreen(
                                 onClick = {
                                     sortOption = option
                                     showSortMenu = false
+                                    if (option == SortOption.REAL_PING && !isPingingAll && filteredServers.none { it.realPingMs != null }) {
+                                        scope.launch { repository.pingAll(filteredServers) }
+                                    }
                                 }
                             )
                         }
@@ -356,13 +391,17 @@ fun ServersScreen(
                 }
             } else {
                 LazyColumn(
+                    state = listState,
                     modifier = Modifier.fillMaxSize(),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                     contentPadding = androidx.compose.foundation.layout.PaddingValues(
-                        start = 16.dp, end = 16.dp, top = 8.dp, bottom = 80.dp
+                        start = 16.dp, end = 16.dp, top = 0.dp, bottom = 80.dp
                     )
                 ) {
-                    items(filteredServers, key = { it.ip.ifEmpty { it.hostname } }) { server ->
+                    item(key = "__top_anchor__") {
+                        Spacer(modifier = Modifier.height(0.dp))
+                    }
+                    items(filteredServers, key = { "${it.ip}_${it.hostname}" }) { server ->
                         ServerCard(
                             server = server,
                             isSelected = activeServer?.ip == server.ip,
@@ -375,8 +414,9 @@ fun ServersScreen(
                                 onConnectServer(server, proto)
                             },
                             onShowDetails = {
-                                detailSheetServer = server
-                            }
+                                detailSheetServerKey = server.ip.ifEmpty { server.hostname }
+                            },
+                            modifier = Modifier.animateItemPlacement()
                         )
                     }
                 }
@@ -388,7 +428,7 @@ fun ServersScreen(
             ServerDetailsSheet(
                 server = server,
                 sheetState = sheetState,
-                onDismiss = { detailSheetServer = null },
+                onDismiss = { detailSheetServerKey = null },
                 onConnectWithProtocol = { proto ->
                     EventBus.setActiveServer(server)
                     onConnectServer(server, proto)

@@ -11,6 +11,7 @@ import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import java.net.InetSocketAddress
 import java.net.Socket
+import java.util.concurrent.atomic.AtomicInteger
 
 object PingUtil {
 
@@ -18,7 +19,7 @@ object PingUtil {
 
     /**
      * Measure TCP connection latency to server in milliseconds.
-     * Returns elapsed ms, or -1 if unreachable/timed out.
+     * Returns elapsed ms (>= 1), or -1 if unreachable/timed out.
      */
     suspend fun pingServer(server: VpnServer, timeoutMs: Int = DEFAULT_TIMEOUT_MS): Int =
         withContext(Dispatchers.IO) {
@@ -34,11 +35,8 @@ object PingUtil {
             try {
                 socket = Socket()
                 socket.connect(InetSocketAddress(host, port), timeoutMs)
-                val elapsed = (System.currentTimeMillis() - start).toInt()
-                server.realPingMs = elapsed
-                elapsed
+                (System.currentTimeMillis() - start).toInt().coerceAtLeast(1)
             } catch (e: Exception) {
-                server.realPingMs = -1
                 -1
             } finally {
                 try {
@@ -53,10 +51,10 @@ object PingUtil {
     suspend fun pingServersConcurrently(
         servers: List<VpnServer>,
         maxConcurrency: Int = 20,
-        onProgress: (completed: Int, total: Int, server: VpnServer) -> Unit = { _, _, _ -> }
+        onProgress: (completed: Int, total: Int, server: VpnServer, pingMs: Int) -> Unit = { _, _, _, _ -> }
     ) = coroutineScope {
         val semaphore = Semaphore(maxConcurrency)
-        var completed = 0
+        val completed = AtomicInteger(0)
         val total = servers.size
 
         val deferreds = servers.map { server ->
@@ -64,11 +62,9 @@ object PingUtil {
                 if (!isActive) return@async
                 semaphore.withPermit {
                     if (!isActive) return@withPermit
-                    pingServer(server)
-                    synchronized(servers) {
-                        completed++
-                        onProgress(completed, total, server)
-                    }
+                    val pingMs = pingServer(server)
+                    val done = completed.incrementAndGet()
+                    onProgress(done, total, server, pingMs)
                 }
             }
         }

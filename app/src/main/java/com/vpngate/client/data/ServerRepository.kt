@@ -3,17 +3,23 @@ package com.vpngate.client.data
 import android.content.Context
 import com.vpngate.client.util.EventBus
 import com.vpngate.client.util.PingUtil
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.BufferedReader
 import java.io.InputStream
 import java.io.InputStreamReader
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicLong
+import kotlin.coroutines.coroutineContext
 
 class ServerRepository(private val context: Context, private val prefs: PreferencesManager) {
 
@@ -33,6 +39,9 @@ class ServerRepository(private val context: Context, private val prefs: Preferen
 
     private val _pingProgress = MutableStateFlow(Pair(0, 0))
     val pingProgress: StateFlow<Pair<Int, Int>> = _pingProgress.asStateFlow()
+
+    @Volatile
+    private var pingJob: Job? = null
 
     suspend fun loadInitialData() = withContext(Dispatchers.IO) {
         if (_servers.value.isNotEmpty()) return@withContext
@@ -120,13 +129,15 @@ class ServerRepository(private val context: Context, private val prefs: Preferen
         val finalFetchedList = fetchedList
         if (finalFetchedList != null) {
             // Preserve measured pings across refreshes!
-            for (server in finalFetchedList) {
+            val mergedList = finalFetchedList.map { server ->
                 val key = server.ip.ifEmpty { server.hostname }
                 if (previousPingMap.containsKey(key)) {
-                    server.realPingMs = previousPingMap[key]
+                    server.copy(realPingMs = previousPingMap[key])
+                } else {
+                    server
                 }
             }
-            _servers.value = finalFetchedList
+            _servers.value = mergedList
             _isLoading.value = false
             return@withContext true
         }
@@ -140,27 +151,75 @@ class ServerRepository(private val context: Context, private val prefs: Preferen
         if (_isPingingAll.value) return@withContext
         _isPingingAll.value = true
         _pingProgress.value = Pair(0, serversToPing.size)
+        pingJob = coroutineContext[Job]
         EventBus.log("Repository", "Starting ping test for ${serversToPing.size} servers...")
+
+        val pendingPings = ConcurrentHashMap<String, Int>()
+        val lastEmitMs = AtomicLong(0L)
+        val flushLock = Any()
+
+        fun flushPending(force: Boolean = false) {
+            val updates: Map<String, Int>
+            synchronized(flushLock) {
+                if (pendingPings.isEmpty()) return
+                val now = System.currentTimeMillis()
+                if (!force && now - lastEmitMs.get() < 150L) return
+                updates = HashMap(pendingPings)
+                for ((k, v) in updates) {
+                    pendingPings.remove(k, v)
+                }
+                lastEmitMs.set(now)
+            }
+            if (updates.isEmpty()) return
+
+            _servers.update { current ->
+                current.map { server ->
+                    val key = server.ip.ifEmpty { server.hostname }
+                    val newPing = updates[key]
+                    if (newPing != null && newPing != server.realPingMs) {
+                        server.copy(realPingMs = newPing)
+                    } else {
+                        server
+                    }
+                }
+            }
+
+            EventBus.activeServer.value?.let { active ->
+                val activeKey = active.ip.ifEmpty { active.hostname }
+                val newPing = updates[activeKey]
+                if (newPing != null && newPing != active.realPingMs) {
+                    EventBus.setActiveServer(active.copy(realPingMs = newPing))
+                }
+            }
+        }
 
         try {
             PingUtil.pingServersConcurrently(
                 servers = serversToPing,
                 maxConcurrency = 20,
-                onProgress = { completed, total, _ ->
+                onProgress = { completed, total, server, pingMs ->
                     _pingProgress.value = Pair(completed, total)
+                    val key = server.ip.ifEmpty { server.hostname }
+                    pendingPings[key] = pingMs
+                    flushPending(force = completed == 1 || completed == total)
                 }
             )
-            // Trigger state flow update so UI reflects updated ping values
-            _servers.value = _servers.value.toList()
+            flushPending(force = true)
             EventBus.log("Repository", "Ping test completed.")
+        } catch (_: CancellationException) {
+            EventBus.log("Repository", "Ping test stopped.")
         } catch (e: Exception) {
             EventBus.log("Repository", "Ping test cancelled or interrupted: ${e.message}")
         } finally {
+            flushPending(force = true)
+            pingJob = null
             _isPingingAll.value = false
         }
     }
 
     fun stopPingAll() {
+        pingJob?.cancel()
+        pingJob = null
         _isPingingAll.value = false
     }
 

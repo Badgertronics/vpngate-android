@@ -110,7 +110,7 @@ data class VpnServer(
     val sstpPort: Int? = null,
 
     // Real latency measured from client device (-1 = unreachable, null = unmeasured)
-    var realPingMs: Int? = null
+    val realPingMs: Int? = null
 ) {
     val supportedProtocols: List<Protocol>
         get() {
